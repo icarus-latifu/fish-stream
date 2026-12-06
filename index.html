@@ -24,42 +24,45 @@
 
       <section class="stream-toolbar" aria-label="Stream controls">
         <div class="filters" id="stage-filters" role="group" aria-label="Filter by stage">
-          <button type="button" class="filter-btn is-active" data-stage="all">All stages</button>
-          <button type="button" class="filter-btn" data-stage="upstream">Upstream</button>
-          <button type="button" class="filter-btn" data-stage="midstream">Midstream</button>
-          <button type="button" class="filter-btn" data-stage="downstream">Downstream</button>
+          <button type="button" class="filter-btn is-active" data-stage="all" aria-pressed="true">All stages</button>
+          <button type="button" class="filter-btn" data-stage="upstream" aria-pressed="false">Upstream</button>
+          <button type="button" class="filter-btn" data-stage="midstream" aria-pressed="false">Midstream</button>
+          <button type="button" class="filter-btn" data-stage="downstream" aria-pressed="false">Downstream</button>
         </div>
 
         <div class="toolbar-group">
           <select id="team-filter" class="select-control" aria-label="Filter by team">
             <option value="all">All teams</option>
           </select>
-          <label class="action-btn primary" for="notes-upload">Load .md / .json</label>
+          <button type="button" class="action-btn primary" data-pick="folder-upload">Load folder</button>
+          <input type="file" id="folder-upload" class="file-input-hidden" tabindex="-1" webkitdirectory multiple />
+          <button type="button" class="action-btn" data-pick="notes-upload">Load .md / .json</button>
           <input
             type="file"
             id="notes-upload"
-            class="file-input-hidden"
+            class="file-input-hidden" tabindex="-1"
             accept=".md,.markdown,.json"
             multiple
           />
+          <button type="button" id="motion-btn" class="action-btn" aria-pressed="false">Pause motion</button>
           <button type="button" id="reset-river-btn" class="action-btn">Reset river</button>
           <button type="button" id="sample-data-btn" class="action-btn">Sample data</button>
         </div>
       </section>
 
-      <div class="status-banner" id="status-banner">
-        Drag across the dark water to draw a new river curve. Hover a fish to see its note title and root-cause links. Click a fish to read full details.
+      <div class="status-banner" id="status-banner" role="status" aria-live="polite">
+        Drag across open water to draw a new river curve, or drop an Obsidian vault folder anywhere on the page. Hover a fish to see its note title and root-cause links. Click a fish to read full details.
       </div>
 
       <section class="workspace-grid" aria-label="Interactive fish stream and issue details">
         <div class="river-card">
           <div class="river-canvas-wrap" id="river-canvas-wrap">
-            <canvas id="river-canvas" aria-label="Upstream to downstream river canvas"></canvas>
-            <div class="river-tooltip" id="river-tooltip" role="status" aria-live="polite"></div>
+            <canvas id="river-canvas" aria-label="Upstream to downstream river canvas. Use the issue list below for keyboard access."></canvas>
+            <div class="river-tooltip" id="river-tooltip" aria-hidden="true"></div>
           </div>
           <div class="river-footer">
             <div class="team-legend" id="team-legend"></div>
-            <span id="river-hint">Size = severity 1..5 &middot; Drag to redraw stream</span>
+            <span id="river-hint">Size = severity 1..5 &middot; Drag open water to redraw stream</span>
           </div>
         </div>
 
@@ -67,12 +70,25 @@
           <div class="drawer-head">
             <div>
               <p class="drawer-eyebrow" id="drawer-eyebrow">Workshop inspector</p>
-              <h2 class="drawer-title" id="drawer-title">Select a fish in the stream</h2>
+              <h2 class="drawer-title" id="drawer-title" tabindex="-1">Select a fish in the stream</h2>
             </div>
             <button type="button" class="drawer-close" id="drawer-clear-btn" hidden>Clear</button>
           </div>
           <div id="drawer-content"></div>
         </aside>
+      </section>
+
+      <section class="insight-grid" aria-label="Root causes and issue list">
+        <div class="insight-panel">
+          <h2 class="insight-title" id="root-cause-heading">Top root causes</h2>
+          <p class="insight-hint">Ranked by the summed severity of every note they feed, directly or indirectly. Select one to highlight its chain.</p>
+          <ol class="rank-list" id="root-cause-list" aria-labelledby="root-cause-heading"></ol>
+        </div>
+        <div class="insight-panel">
+          <h2 class="insight-title" id="issue-list-heading">Visible issues (<span id="issue-list-count">0</span>)</h2>
+          <p class="insight-hint">Keyboard-friendly list of the fish on the canvas, filtered by stage and team.</p>
+          <ul class="issue-list" id="issue-list" aria-labelledby="issue-list-heading"></ul>
+        </div>
       </section>
 
       <footer class="site-footer">

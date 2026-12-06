@@ -1,4 +1,8 @@
-import { parseNotesBatch } from "./scripts/parse-notes.mjs";
+import { isNoteFile, parseNoteEntries } from "./scripts/parse-notes.mjs";
+import { analyzeLinks, rankRootCauses } from "./scripts/note-graph.mjs";
+
+const DEBUG = new URLSearchParams(window.location.search).has("debug");
+const DRAW_THRESHOLD_PX = 8;
 
 const TEAM_COLORS = {
   Sales: { body: "#e88855", fin: "#f6b78f", accent: "#fff0e3" },
@@ -18,6 +22,10 @@ const STAGE_BANDS = {
 const state = {
   notes: [],
   fish: [],
+  analysis: analyzeLinks([]),
+  rootCauses: [],
+  chainIds: null,
+  chainRootId: null,
   stageFilter: "all",
   teamFilter: "all",
   selectedId: null,
@@ -26,8 +34,12 @@ const state = {
   sampledCurve: [],
   drawing: false,
   draftPoints: [],
-  pointerDownPos: null,
-  dragMoved: false,
+  pointerDown: null,
+  curveBeforeDraw: null,
+  pointer: { x: 0, y: 0, clientX: 0, clientY: 0, inside: false },
+  tooltipId: null,
+  paused: false,
+  frameErrorShown: false,
   width: 800,
   height: 480,
   dpr: 1,
@@ -45,11 +57,24 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
+const paletteCache = new Map();
+
+// Known teams keep their palette; any other team gets a stable hue from its name
 function getTeamPalette(team) {
-  return TEAM_COLORS[team] || TEAM_COLORS.General;
+  if (TEAM_COLORS[team]) return TEAM_COLORS[team];
+  if (!paletteCache.has(team)) {
+    const hue = Math.round(hashSeed(`team:${team}`) * 360);
+    paletteCache.set(team, {
+      body: `hsl(${hue}, 62%, 63%)`,
+      fin: `hsl(${hue}, 70%, 78%)`,
+      accent: `hsl(${hue}, 80%, 94%)`
+    });
+  }
+  return paletteCache.get(team);
 }
 
 function hashSeed(str) {
@@ -331,21 +356,42 @@ function drawRiverBackground() {
 
 function findRelatedFish(focusFish, visibleFish) {
   if (!focusFish) return { upstream: [], downstream: [] };
-  const titleLower = focusFish.note.title.toLowerCase();
-  const focusCauses = new Set(focusFish.note.upstreamCauses.map((c) => c.toLowerCase()));
+  const upIds = new Set(state.analysis.upstreamOf.get(focusFish.note.id) || []);
+  const downIds = new Set(state.analysis.downstreamOf.get(focusFish.note.id) || []);
+  return {
+    upstream: visibleFish.filter((f) => upIds.has(f.note.id)),
+    downstream: visibleFish.filter((f) => downIds.has(f.note.id))
+  };
+}
 
-  const upstream = [];
-  const downstream = [];
-  for (const candidate of visibleFish) {
-    if (candidate.note.id === focusFish.note.id) continue;
-    if (focusCauses.has(candidate.note.title.toLowerCase())) {
-      upstream.push(candidate);
-    }
-    if (candidate.note.upstreamCauses.some((c) => c.toLowerCase() === titleLower)) {
-      downstream.push(candidate);
+function drawChainHighlight(visibleFish) {
+  if (!state.chainIds) return;
+  const chainFish = visibleFish.filter((f) => state.chainIds.has(f.note.id));
+  const byId = new Map(chainFish.map((f) => [f.note.id, f]));
+
+  ctx.save();
+  ctx.setLineDash([4, 6]);
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = "rgba(244, 215, 134, 0.6)";
+  for (const f of chainFish) {
+    for (const downId of state.analysis.downstreamOf.get(f.note.id) || []) {
+      const dst = byId.get(downId);
+      if (!dst) continue;
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.quadraticCurveTo((f.x + dst.x) / 2, (f.y + dst.y) / 2 - 22, dst.x, dst.y);
+      ctx.stroke();
     }
   }
-  return { upstream, downstream };
+  ctx.setLineDash([]);
+  for (const f of chainFish) {
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.size * 0.95, 0, Math.PI * 2);
+    ctx.strokeStyle = f.note.id === state.chainRootId ? "#f4d786" : "rgba(244, 215, 134, 0.7)";
+    ctx.lineWidth = f.note.id === state.chainRootId ? 2.4 : 1.6;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawCausalArcs(focusFish, visibleFish) {
@@ -458,26 +504,51 @@ function drawSingleFish(f, isHovered, isSelected) {
   ctx.restore();
 }
 
-function renderFrame(now) {
+function drawFrame(now) {
   if (!state.lastFrameTime) state.lastFrameTime = now;
-  const dt = Math.min(0.05, (now - state.lastFrameTime) / 1000);
+  const elapsed = Math.min(0.05, (now - state.lastFrameTime) / 1000);
   state.lastFrameTime = now;
+  const dt = state.paused ? 0 : elapsed;
   state.time += dt;
 
   updateFishPositions(dt);
+  updateHover();
   drawRiverBackground();
 
   const visibleFish = getVisibleFish();
   const focusId = state.hoveredId || state.selectedId;
   const focusFish = focusId ? visibleFish.find((f) => f.note.id === focusId) : null;
 
+  drawChainHighlight(visibleFish);
   drawCausalArcs(focusFish, visibleFish);
 
   for (const f of visibleFish) {
     drawSingleFish(f, f.note.id === state.hoveredId, f.note.id === state.selectedId);
   }
+}
 
-  requestAnimationFrame(renderFrame);
+function renderFrame(now) {
+  try {
+    drawFrame(now);
+  } catch (err) {
+    // Never let one bad frame stop the animation loop
+    console.error(err);
+    if (!state.frameErrorShown) {
+      state.frameErrorShown = true;
+      setStatus(`Rendering error: ${err.message}. Try reloading your notes.`, { error: true });
+    }
+  } finally {
+    requestAnimationFrame(renderFrame);
+  }
+}
+
+// Recompute hover from the last pointer position so moving fish update it too
+function updateHover() {
+  const { pointer } = state;
+  const hit = pointer.inside && !state.drawing ? hitTestFish(pointer.x, pointer.y) : null;
+  state.hoveredId = hit ? hit.note.id : null;
+  canvas.style.cursor = hit ? "pointer" : "crosshair";
+  updateTooltip(hit, pointer.clientX, pointer.clientY);
 }
 
 function hitTestFish(x, y) {
@@ -497,21 +568,62 @@ function hitTestFish(x, y) {
 
 function updateTooltip(fish, clientX, clientY) {
   if (!fish) {
-    tooltipEl.classList.remove("is-visible");
+    if (state.tooltipId !== null) {
+      tooltipEl.classList.remove("is-visible");
+      state.tooltipId = null;
+    }
     return;
   }
   const rect = canvas.getBoundingClientRect();
   const relX = clientX - rect.left;
   const relY = clientY - rect.top;
-  tooltipEl.innerHTML = `
+  if (state.tooltipId !== fish.note.id) {
+    state.tooltipId = fish.note.id;
+    tooltipEl.innerHTML = `
     <div class="tooltip-title">${escapeHtml(fish.note.title)}</div>
-    <div class="tooltip-meta">${escapeHtml(fish.note.stage)} &middot; ${escapeHtml(fish.note.team)} &middot; Severity ${fish.note.severity}/5</div>
+    <div class="tooltip-meta">${escapeHtml(fish.note.stage)} &middot; ${escapeHtml(fish.note.team)} &middot; Severity ${escapeHtml(fish.note.severity)}/5</div>
   `;
-  tooltipEl.classList.add("is-visible");
+    tooltipEl.classList.add("is-visible");
+  }
   const left = Math.min(rect.width - 270, Math.max(10, relX + 14));
   const top = Math.max(10, relY - 56);
   tooltipEl.style.left = `${left}px`;
   tooltipEl.style.top = `${top}px`;
+}
+
+function setStatus(message, { error = false } = {}) {
+  const banner = document.getElementById("status-banner");
+  banner.textContent = message;
+  banner.classList.toggle("is-error", error);
+}
+
+function notesByStage(stage) {
+  return state.notes.filter((n) => n.stage === stage).length;
+}
+
+function selectNote(id, { chain = false, focusDrawer = false } = {}) {
+  state.selectedId = id;
+  if (chain) {
+    const entry = state.rootCauses.find((r) => r.id === id);
+    state.chainRootId = entry ? id : null;
+    state.chainIds = entry ? new Set([id, ...entry.affectedIds]) : null;
+  } else if (state.chainIds && !state.chainIds.has(id)) {
+    state.chainIds = null;
+    state.chainRootId = null;
+  }
+  renderDrawer();
+  renderIssueList();
+  renderRootCauses();
+  if (focusDrawer) document.getElementById("drawer-title").focus();
+}
+
+function clearSelection() {
+  state.selectedId = null;
+  state.chainIds = null;
+  state.chainRootId = null;
+  renderDrawer();
+  renderIssueList();
+  renderRootCauses();
 }
 
 function renderDrawer() {
@@ -526,21 +638,17 @@ function renderDrawer() {
     title.textContent = "Select a fish in the stream";
     clearBtn.hidden = true;
 
-    const up = state.notes.filter((n) => n.stage === "upstream").length;
-    const mid = state.notes.filter((n) => n.stage === "midstream").length;
-    const down = state.notes.filter((n) => n.stage === "downstream").length;
-
     content.innerHTML = `
       <p class="drawer-empty">
         Click any swimming fish to inspect the note behind it, trace its upstream root causes, and see which downstream client symptoms it drives.
       </p>
       <div class="stage-summary-list">
-        <div class="stage-stat"><strong>${up}</strong><span>Upstream</span></div>
-        <div class="stage-stat"><strong>${mid}</strong><span>Midstream</span></div>
-        <div class="stage-stat"><strong>${down}</strong><span>Downstream</span></div>
+        <div class="stage-stat"><strong>${notesByStage("upstream")}</strong><span>Upstream</span></div>
+        <div class="stage-stat"><strong>${notesByStage("midstream")}</strong><span>Midstream</span></div>
+        <div class="stage-stat"><strong>${notesByStage("downstream")}</strong><span>Downstream</span></div>
       </div>
       <p class="drawer-empty">
-        Load your own team's Markdown notes with YAML frontmatter (<code>stage</code>, <code>severity</code>, <code>team</code>, <code>upstreamCauses</code>) using <strong>Load .md / .json</strong>. Files stay 100% inside your browser.
+        Load your own team's Markdown notes or a whole Obsidian vault with YAML frontmatter (<code>stage</code>, <code>severity</code>, <code>team</code>, <code>upstreamCauses</code>) using <strong>Load folder</strong>, <strong>Load .md / .json</strong>, or drag and drop. Files stay 100% inside your browser.
       </p>
     `;
     return;
@@ -550,20 +658,22 @@ function renderDrawer() {
   title.textContent = selected.title;
   clearBtn.hidden = false;
 
-  const noteByTitle = new Map(state.notes.map((n) => [n.title.toLowerCase(), n]));
-  const downstreamMatches = state.notes.filter((n) =>
-    n.upstreamCauses.some((c) => c.toLowerCase() === selected.title.toLowerCase())
-  );
+  const byId = new Map(state.notes.map((n) => [n.id, n]));
+  const causes = state.analysis.causesById.get(selected.id) || [];
+  const downstreamMatches = (state.analysis.downstreamOf.get(selected.id) || [])
+    .map((id) => byId.get(id))
+    .filter(Boolean);
+  const unresolvedCount = causes.filter((c) => !c.targetId).length;
 
-  const causesHtml = selected.upstreamCauses.length
+  const causesHtml = causes.length
     ? `<ul class="cause-list">
-        ${selected.upstreamCauses
+        ${causes
           .map((cause) => {
-            const match = noteByTitle.get(cause.toLowerCase());
+            const match = cause.targetId ? byId.get(cause.targetId) : null;
             if (match) {
-              return `<li><button type="button" class="cause-item cause-btn" data-jump-id="${escapeHtml(match.id)}">&larr; ${escapeHtml(cause)}</button></li>`;
+              return `<li><button type="button" class="cause-item cause-btn" data-jump-id="${escapeHtml(match.id)}">&larr; ${escapeHtml(cause.label)}</button></li>`;
             }
-            return `<li class="cause-item">${escapeHtml(cause)}</li>`;
+            return `<li class="cause-item is-unresolved" title="${escapeHtml(cause.raw)}"><span class="unresolved-tag">unresolved:</span> ${escapeHtml(cause.label)}</li>`;
           })
           .join("")}
       </ul>`
@@ -584,13 +694,13 @@ function renderDrawer() {
   content.innerHTML = `
     <div class="drawer-badges">
       <span class="stage-pill ${escapeHtml(selected.stage)}">${escapeHtml(selected.stage)}</span>
-      <span class="meta-pill">Severity ${selected.severity} / 5</span>
+      <span class="meta-pill">Severity ${escapeHtml(selected.severity)} / 5</span>
       <span class="meta-pill">${escapeHtml(selected.team)}</span>
       ${selected.owner ? `<span class="meta-pill">Owner: ${escapeHtml(selected.owner)}</span>` : ""}
     </div>
     <p class="drawer-body">${escapeHtml(selected.body)}</p>
     <div>
-      <div class="drawer-section-label">Upstream causes (${selected.upstreamCauses.length})</div>
+      <div class="drawer-section-label">Upstream causes (${causes.length}${unresolvedCount ? `, ${unresolvedCount} unresolved` : ""})</div>
       ${causesHtml}
     </div>
     ${effectsHtml}
@@ -598,11 +708,42 @@ function renderDrawer() {
   `;
 
   content.querySelectorAll("button[data-jump-id]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.selectedId = btn.dataset.jumpId;
-      renderDrawer();
-    });
+    btn.addEventListener("click", () => selectNote(btn.dataset.jumpId, { focusDrawer: true }));
   });
+}
+
+// Keyboard-accessible mirror of the canvas, synced with the stage and team filters
+function renderIssueList() {
+  const list = document.getElementById("issue-list");
+  const count = document.getElementById("issue-list-count");
+  const visible = getVisibleFish()
+    .map((f) => f.note)
+    .sort((a, b) => b.severity - a.severity || a.title.localeCompare(b.title));
+  count.textContent = String(visible.length);
+  list.innerHTML = visible.length
+    ? visible
+        .map(
+          (note) => `<li><button type="button" class="issue-btn" data-note-id="${escapeHtml(note.id)}"${
+            note.id === state.selectedId ? ' aria-current="true"' : ""
+          }><span class="issue-btn-title">${escapeHtml(note.title)}</span><span class="issue-btn-meta">${escapeHtml(note.stage)} &middot; ${escapeHtml(note.team)} &middot; S${escapeHtml(note.severity)}</span></button></li>`
+        )
+        .join("")
+    : `<li class="drawer-empty">No issues match the current filters.</li>`;
+}
+
+function renderRootCauses() {
+  const list = document.getElementById("root-cause-list");
+  if (!state.rootCauses.length) {
+    list.innerHTML = `<li class="drawer-empty">No linked causes yet. Reference other notes in <code>upstreamCauses</code> (titles, filenames, aliases or <code>[[wikilinks]]</code>) to rank root causes.</li>`;
+    return;
+  }
+  list.innerHTML = state.rootCauses
+    .map(
+      (entry) => `<li><button type="button" class="rank-btn" data-root-id="${escapeHtml(entry.id)}" aria-pressed="${
+        entry.id === state.chainRootId ? "true" : "false"
+      }"><span class="rank-title">${escapeHtml(entry.title)}</span><span class="rank-meta">impact ${escapeHtml(entry.impact)} &middot; ${escapeHtml(entry.affectedIds.length)} downstream note${entry.affectedIds.length === 1 ? "" : "s"}</span></button></li>`
+    )
+    .join("");
 }
 
 function refreshMetaAndFilters() {
@@ -626,35 +767,43 @@ function refreshMetaAndFilters() {
   legend.innerHTML = teams
     .map((team) => {
       const c = getTeamPalette(team);
-      return `<span class="legend-dot"><span class="legend-swatch" style="background:${c.body}"></span>${escapeHtml(team)}</span>`;
+      return `<span class="legend-dot"><span class="legend-swatch" style="background:${escapeHtml(c.body)}"></span>${escapeHtml(team)}</span>`;
     })
     .join("");
 
   const meta = document.getElementById("stream-meta");
-  const up = state.notes.filter((n) => n.stage === "upstream").length;
-  const mid = state.notes.filter((n) => n.stage === "midstream").length;
-  const down = state.notes.filter((n) => n.stage === "downstream").length;
+  const unresolved = state.analysis.unresolved.length;
   meta.innerHTML = `
     <span><strong>${visible.length}</strong> of <strong>${state.notes.length}</strong> fish visible</span>
-    <span>Upstream: <strong>${up}</strong></span>
-    <span>Midstream: <strong>${mid}</strong></span>
-    <span>Downstream: <strong>${down}</strong></span>
+    <span>Upstream: <strong>${notesByStage("upstream")}</strong></span>
+    <span>Midstream: <strong>${notesByStage("midstream")}</strong></span>
+    <span>Downstream: <strong>${notesByStage("downstream")}</strong></span>
+    <span title="Cause references that match no loaded note by filename, title, id or alias">Unresolved links: <strong>${unresolved}</strong></span>
   `;
+  renderIssueList();
 }
 
 function setNotes(notes, statusMessage = null) {
   state.notes = notes;
   state.fish = buildFishFromNotes(notes);
+  state.analysis = analyzeLinks(notes);
+  state.rootCauses = rankRootCauses(notes, state.analysis, 5);
+  state.chainIds = null;
+  state.chainRootId = null;
+  state.hoveredId = null;
+  state.frameErrorShown = false;
   if (state.selectedId && !notes.some((n) => n.id === state.selectedId)) {
     state.selectedId = null;
   }
   refreshMetaAndFilters();
   renderDrawer();
+  renderRootCauses();
   if (statusMessage) {
-    document.getElementById("status-banner").textContent = statusMessage;
+    setStatus(statusMessage);
   }
 }
 
+// Debug only (?debug=1&stress=N): multiply notes to stress-test rendering
 function setStressFishCount(count) {
   const base = state.notes.length ? state.notes : [];
   if (!base.length) return;
@@ -702,61 +851,195 @@ function getCanvasCoords(ev) {
   };
 }
 
-function bindEvents() {
-  canvas.addEventListener("pointerdown", (ev) => {
-    canvas.setPointerCapture(ev.pointerId);
-    const pt = getCanvasCoords(ev);
-    state.drawing = true;
-    state.dragMoved = false;
-    state.pointerDownPos = pt;
-    state.draftPoints = [pt];
-  });
+function trackPointer(ev) {
+  const pt = getCanvasCoords(ev);
+  state.pointer = { x: pt.x, y: pt.y, clientX: ev.clientX, clientY: ev.clientY, inside: true };
+  return pt;
+}
 
-  canvas.addEventListener("pointermove", (ev) => {
-    const pt = getCanvasCoords(ev);
-    if (state.drawing) {
-      const dist = Math.hypot(pt.x - state.pointerDownPos.x, pt.y - state.pointerDownPos.y);
-      if (dist > 10) {
-        state.dragMoved = true;
-      }
-      state.draftPoints.push(pt);
-      if (state.dragMoved && state.draftPoints.length >= 4) {
-        state.curvePoints = [...state.draftPoints];
-        state.sampledCurve = resampleCurve(state.curvePoints);
-      }
+function endPointerGesture() {
+  state.drawing = false;
+  state.pointerDown = null;
+  state.curveBeforeDraw = null;
+  state.draftPoints = [];
+}
+
+function setMotionPaused(paused) {
+  state.paused = paused;
+  const btn = document.getElementById("motion-btn");
+  btn.setAttribute("aria-pressed", paused ? "true" : "false");
+  btn.textContent = paused ? "Resume motion" : "Pause motion";
+}
+
+// ---------------------------------------------------------------------------
+// File, folder and drag-and-drop loading
+// ---------------------------------------------------------------------------
+
+function isHiddenPath(path) {
+  return String(path).split(/[\\/]/).some((segment) => segment.startsWith("."));
+}
+
+// files: [{ path, file }]
+async function loadNoteFiles(files, sourceLabel) {
+  try {
+    const visibleFiles = files.filter(({ path }) => !isHiddenPath(path));
+    const noteFiles = visibleFiles.filter(({ path }) => isNoteFile(path));
+    const ignored = visibleFiles.length - noteFiles.length;
+    if (!noteFiles.length) {
+      setStatus(`No .md or .json notes found in ${sourceLabel}. Your current notes were kept.`, { error: true });
       return;
     }
 
-    const hit = hitTestFish(pt.x, pt.y);
-    state.hoveredId = hit ? hit.note.id : null;
-    canvas.style.cursor = hit ? "pointer" : "crosshair";
-    updateTooltip(hit, ev.clientX, ev.clientY);
+    const entries = await Promise.all(
+      noteFiles.map(async ({ path, file }) => ({ sourcePath: path, content: await file.text() }))
+    );
+    const { notes, skipped, defaulted } = parseNoteEntries(entries);
+    if (!notes.length) {
+      const reason = skipped[0] ? ` (${skipped[0].sourcePath}: ${skipped[0].reason})` : "";
+      setStatus(`Could not read any notes from ${sourceLabel}${reason}. Your current notes were kept.`, { error: true });
+      return;
+    }
+
+    state.selectedId = null;
+    setNotes(notes);
+    const skippedCount = skipped.length + ignored;
+    const report = [
+      `Loaded ${notes.length} note${notes.length === 1 ? "" : "s"} from ${sourceLabel}`,
+      `${skippedCount} skipped`,
+      `${defaulted} defaulted (untagged)`,
+      `${state.analysis.unresolved.length} unresolved link${state.analysis.unresolved.length === 1 ? "" : "s"}`
+    ].join(" · ");
+    const firstProblem = skipped[0] ? ` First skipped: ${skipped[0].sourcePath} (${skipped[0].reason}).` : "";
+    setStatus(`${report}. Files stay in your browser.${firstProblem}`, { error: skipped.length > 0 });
+  } catch (err) {
+    console.error(err);
+    setStatus(`Could not load ${sourceLabel}: ${err.message}. Your current notes were kept.`, { error: true });
+  }
+}
+
+function readDirectoryBatch(reader) {
+  return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+}
+
+function readEntryFile(entry) {
+  return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+
+async function walkEntry(entry, out) {
+  if (isHiddenPath(entry.name)) return;
+  if (entry.isFile) {
+    const path = entry.fullPath.replace(/^\/+/, "");
+    out.push({ path, file: isNoteFile(path) ? await readEntryFile(entry) : null });
+    return;
+  }
+  if (!entry.isDirectory) return;
+  // readEntries returns results in batches; keep calling until it returns none
+  const reader = entry.createReader();
+  const children = [];
+  for (;;) {
+    const batch = await readDirectoryBatch(reader);
+    if (!batch.length) break;
+    children.push(...batch);
+  }
+  for (const child of children) {
+    await walkEntry(child, out);
+  }
+}
+
+async function handleDrop(dataTransfer) {
+  // DataTransfer items are only valid synchronously, so collect every entry before awaiting
+  const roots = [];
+  const looseFiles = [];
+  const items = Array.from(dataTransfer.items || []);
+  for (const item of items) {
+    if (item.kind !== "file") continue;
+    const entry = typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null;
+    if (entry) {
+      roots.push(entry);
+    } else {
+      const file = item.getAsFile();
+      if (file) looseFiles.push({ path: file.name, file });
+    }
+  }
+  if (!items.length) {
+    for (const file of Array.from(dataTransfer.files || [])) looseFiles.push({ path: file.name, file });
+  }
+
+  const collected = [...looseFiles];
+  for (const root of roots) {
+    await walkEntry(root, collected);
+  }
+  const label = roots.length === 1 && roots[0].isDirectory ? `folder "${roots[0].name}"` : "dropped files";
+  await loadNoteFiles(collected, label);
+}
+
+function filesFromInput(input) {
+  return Array.from(input.files || []).map((file) => ({
+    path: file.webkitRelativePath || file.name,
+    file
+  }));
+}
+
+function bindEvents() {
+  canvas.addEventListener("pointerdown", (ev) => {
+    const pt = trackPointer(ev);
+    canvas.setPointerCapture(ev.pointerId);
+    state.pointerDown = { x: pt.x, y: pt.y, onFish: Boolean(hitTestFish(pt.x, pt.y)) };
+    state.drawing = false;
+    state.draftPoints = [];
+  });
+
+  canvas.addEventListener("pointermove", (ev) => {
+    const pt = trackPointer(ev);
+    const down = state.pointerDown;
+    if (!down) return;
+
+    // Only start redrawing after a deliberate drag that did not begin on a fish
+    if (!state.drawing) {
+      const dist = Math.hypot(pt.x - down.x, pt.y - down.y);
+      if (down.onFish || dist <= DRAW_THRESHOLD_PX) return;
+      state.drawing = true;
+      state.curveBeforeDraw = state.curvePoints;
+      state.draftPoints = [{ x: down.x, y: down.y }];
+    }
+    state.draftPoints.push(pt);
+    if (state.draftPoints.length >= 4) {
+      state.curvePoints = [...state.draftPoints];
+      state.sampledCurve = resampleCurve(state.curvePoints);
+    }
   });
 
   canvas.addEventListener("pointerup", (ev) => {
-    if (!state.drawing) return;
-    const pt = getCanvasCoords(ev);
-    state.drawing = false;
+    const pt = trackPointer(ev);
+    if (!state.pointerDown) return;
 
-    if (state.dragMoved && state.draftPoints.length >= 4) {
-      state.curvePoints = [...state.draftPoints];
-      state.sampledCurve = resampleCurve(state.curvePoints);
-      document.getElementById("status-banner").textContent =
-        "Updated river path. Hover any fish to trace root causes or click to inspect details.";
+    if (state.drawing) {
+      if (state.draftPoints.length >= 4) {
+        state.curvePoints = [...state.draftPoints];
+        state.sampledCurve = resampleCurve(state.curvePoints);
+        setStatus("Updated river path. Hover any fish to trace root causes or click to inspect details.");
+      } else if (state.curveBeforeDraw) {
+        state.curvePoints = state.curveBeforeDraw;
+        state.sampledCurve = resampleCurve(state.curvePoints);
+      }
     } else {
       const hit = hitTestFish(pt.x, pt.y);
-      if (hit) {
-        state.selectedId = hit.note.id;
-        renderDrawer();
-      }
+      if (hit) selectNote(hit.note.id);
     }
-    state.draftPoints = [];
-    state.dragMoved = false;
+    endPointerGesture();
+  });
+
+  canvas.addEventListener("pointercancel", () => {
+    if (state.drawing && state.curveBeforeDraw) {
+      state.curvePoints = state.curveBeforeDraw;
+      state.sampledCurve = resampleCurve(state.curvePoints);
+    }
+    endPointerGesture();
+    state.pointer.inside = false;
   });
 
   canvas.addEventListener("pointerleave", () => {
-    state.hoveredId = null;
-    updateTooltip(null, 0, 0);
+    state.pointer.inside = false;
   });
 
   document.getElementById("stage-filters").addEventListener("click", (ev) => {
@@ -765,6 +1048,7 @@ function bindEvents() {
     state.stageFilter = btn.dataset.stage;
     for (const el of document.querySelectorAll("#stage-filters .filter-btn")) {
       el.classList.toggle("is-active", el === btn);
+      el.setAttribute("aria-pressed", el === btn ? "true" : "false");
     }
     refreshMetaAndFilters();
   });
@@ -774,46 +1058,87 @@ function bindEvents() {
     refreshMetaAndFilters();
   });
 
-  document.getElementById("drawer-clear-btn").addEventListener("click", () => {
-    state.selectedId = null;
-    renderDrawer();
+  for (const btn of document.querySelectorAll("button[data-pick]")) {
+    btn.addEventListener("click", () => document.getElementById(btn.dataset.pick).click());
+  }
+
+  document.getElementById("drawer-clear-btn").addEventListener("click", clearSelection);
+
+  document.getElementById("issue-list").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-note-id]");
+    if (btn) selectNote(btn.dataset.noteId, { focusDrawer: true });
   });
+
+  document.getElementById("root-cause-list").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-root-id]");
+    if (!btn) return;
+    if (state.chainRootId === btn.dataset.rootId) {
+      clearSelection();
+      return;
+    }
+    selectNote(btn.dataset.rootId, { chain: true });
+    const entry = state.rootCauses.find((r) => r.id === btn.dataset.rootId);
+    if (entry) {
+      setStatus(`Highlighting "${entry.title}" and the ${entry.affectedIds.length} downstream note${entry.affectedIds.length === 1 ? "" : "s"} it feeds (gold rings).`);
+    }
+  });
+
+  document.getElementById("motion-btn").addEventListener("click", () => {
+    setMotionPaused(!state.paused);
+  });
+
+  const reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  if (reducedMotion) {
+    setMotionPaused(reducedMotion.matches);
+    reducedMotion.addEventListener?.("change", (ev) => setMotionPaused(ev.matches));
+  }
 
   document.getElementById("reset-river-btn").addEventListener("click", () => {
     state.curvePoints = buildDefaultCurve(state.width, state.height);
     state.sampledCurve = resampleCurve(state.curvePoints);
-    document.getElementById("status-banner").textContent = "River path reset to default S-curve.";
+    setStatus("River path reset to default S-curve.");
   });
 
   document.getElementById("sample-data-btn").addEventListener("click", async () => {
-    await loadSampleNotes();
+    try {
+      await loadSampleNotes();
+    } catch (err) {
+      setStatus(`Could not load sample notes: ${err.message}`, { error: true });
+    }
   });
 
-  document.getElementById("notes-upload").addEventListener("change", async (ev) => {
-    const files = Array.from(ev.target.files || []);
-    if (!files.length) return;
+  for (const [inputId, label] of [
+    ["notes-upload", "selected files"],
+    ["folder-upload", "selected folder"]
+  ]) {
+    document.getElementById(inputId).addEventListener("change", async (ev) => {
+      const files = filesFromInput(ev.target);
+      ev.target.value = "";
+      if (!files.length) return;
+      const folderName = inputId === "folder-upload" ? files[0].path.split("/")[0] : "";
+      await loadNoteFiles(files, folderName ? `folder "${folderName}"` : label);
+    });
+  }
 
-    const loadedNotes = [];
-    const mdEntries = [];
-    for (const file of files) {
-      const text = await file.text();
-      if (file.name.toLowerCase().endsWith(".json")) {
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) loadedNotes.push(...parsed);
-      } else {
-        mdEntries.push({ sourcePath: file.name, content: text });
-      }
-    }
-    if (mdEntries.length) {
-      loadedNotes.push(...parseNotesBatch(mdEntries));
-    }
-    if (loadedNotes.length) {
-      setNotes(
-        loadedNotes,
-        `Loaded ${loadedNotes.length} local note${loadedNotes.length === 1 ? "" : "s"} directly in browser (zero uploads).`
-      );
-    }
-    ev.target.value = "";
+  const riverCard = document.querySelector(".river-card");
+  const hasFiles = (ev) => Array.from(ev.dataTransfer?.types || []).includes("Files");
+  window.addEventListener("dragover", (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+    riverCard.classList.add("is-dragover");
+  });
+  window.addEventListener("dragleave", (ev) => {
+    if (!ev.relatedTarget) riverCard.classList.remove("is-dragover");
+  });
+  window.addEventListener("drop", (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    riverCard.classList.remove("is-dragover");
+    handleDrop(ev.dataTransfer).catch((err) => {
+      console.error(err);
+      setStatus(`Could not read dropped files: ${err.message}`, { error: true });
+    });
   });
 
   window.addEventListener("resize", resizeCanvas);
@@ -822,28 +1147,15 @@ function bindEvents() {
 async function loadSampleNotes() {
   const res = await fetch("./data/sample-team-issues.json", { cache: "no-store" });
   if (!res.ok) throw new Error(`HTTP ${res.status} loading sample-team-issues.json`);
-  const notes = await res.json();
+  const { notes } = parseNoteEntries([{ sourcePath: "sample-team-issues.json", content: await res.text() }]);
+  if (!notes.length) throw new Error("sample-team-issues.json contains no notes");
   setNotes(
     notes,
     `Loaded ${notes.length} sample team issues across Sales, GTM, Marketing, Delivery, and Ops. Drag across the water to redraw the river.`
   );
 }
 
-async function init() {
-  resizeCanvas();
-  bindEvents();
-  try {
-    await loadSampleNotes();
-    const params = new URLSearchParams(window.location.search);
-    const stressParam = Number(params.get("stress"));
-    if (Number.isInteger(stressParam) && stressParam > 0) {
-      setStressFishCount(stressParam);
-    }
-  } catch (err) {
-    document.getElementById("status-banner").textContent =
-      `Could not load sample notes. Serve over HTTP (npm run serve). (${err.message})`;
-  }
-
+function exposeDebugHooks() {
   window.__fishStream = {
     getState: () => ({
       totalNotes: state.notes.length,
@@ -851,6 +1163,8 @@ async function init() {
       stageFilter: state.stageFilter,
       selectedId: state.selectedId,
       hoveredId: state.hoveredId,
+      paused: state.paused,
+      unresolvedLinks: state.analysis.unresolved.length,
       curvePointCount: state.curvePoints.length,
       curveStart: state.sampledCurve[0] || null,
       curveEnd: state.sampledCurve[state.sampledCurve.length - 1] || null
@@ -867,8 +1181,29 @@ async function init() {
     },
     setStressFishCount
   };
+}
 
+async function init() {
+  resizeCanvas();
+  bindEvents();
+  renderDrawer();
+  renderRootCauses();
   requestAnimationFrame(renderFrame);
+
+  try {
+    await loadSampleNotes();
+    // Debug-only helpers: ?debug=1 exposes window.__fishStream, ?debug=1&stress=N multiplies fish
+    if (DEBUG) {
+      const stressParam = Number(new URLSearchParams(window.location.search).get("stress"));
+      if (Number.isInteger(stressParam) && stressParam > 0) {
+        setStressFishCount(Math.min(stressParam, 2000));
+      }
+    }
+  } catch (err) {
+    setStatus(`Could not load sample notes. Serve over HTTP with npm run serve. (${err.message})`, { error: true });
+  }
+
+  if (DEBUG) exposeDebugHooks();
 }
 
 init();

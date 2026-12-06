@@ -1,0 +1,245 @@
+[
+  {
+    "id": "up-01",
+    "title": "ICP definition splits Sales and Marketing",
+    "stage": "upstream",
+    "severity": 5,
+    "team": "GTM",
+    "owner": "Priya",
+    "body": "Sales chases 500+ seat enterprise logos while Marketing spends paid budget on 40-person agencies. Neither team shares a scored qualification matrix.",
+    "upstreamCauses": [
+      "Quarterly revenue target set without segment-level pipeline math"
+    ],
+    "sourcePath": "workshop/up-01-icp-split.md"
+  },
+  {
+    "id": "up-02",
+    "title": "Discovery calls skip budget and timeline fields",
+    "stage": "upstream",
+    "severity": 4,
+    "team": "Sales",
+    "owner": "Alex",
+    "body": "Account executives mark deals as qualified without capturing approved budget bands or event launch deadlines in CRM.",
+    "upstreamCauses": [
+      "No mandatory qualification checklist before stage two"
+    ],
+    "sourcePath": "workshop/up-02-discovery-fields.md"
+  },
+  {
+    "id": "up-03",
+    "title": "Campaign briefs lack buyer objection evidence",
+    "stage": "upstream",
+    "severity": 4,
+    "team": "Marketing",
+    "owner": "Hannah",
+    "body": "Paid social and search copy is drafted from product spec sheets because call recordings are never tagged by objection theme.",
+    "upstreamCauses": [
+      "Call transcripts stay locked inside individual rep folders"
+    ],
+    "sourcePath": "workshop/up-03-brief-objections.md"
+  },
+  {
+    "id": "up-04",
+    "title": "SharePoint proposals duplicate across 6 folders",
+    "stage": "upstream",
+    "severity": 3,
+    "team": "Ops",
+    "owner": "Sam",
+    "body": "Reps copy old pricing decks from stale SharePoint directories, introducing retired service tiers into fresh client quotes.",
+    "upstreamCauses": [
+      "No single source of truth for current pricing templates"
+    ],
+    "sourcePath": "workshop/up-04-sharepoint-sprawl.md"
+  },
+  {
+    "id": "up-05",
+    "title": "AI prompts deployed without eval rubrics",
+    "stage": "upstream",
+    "severity": 4,
+    "team": "GTM",
+    "owner": "Latifu",
+    "body": "Outbound and content teams paste ad hoc prompts into chat tools with zero test fixtures, causing wide swings in brand tone and factual accuracy.",
+    "upstreamCauses": [
+      "No shared prompt review gate before campaign launch"
+    ],
+    "sourcePath": "workshop/up-05-unevaluated-prompts.md"
+  },
+  {
+    "id": "up-06",
+    "title": "Partner referrals enter without attribution tags",
+    "stage": "upstream",
+    "severity": 2,
+    "team": "Sales",
+    "owner": "Marcus",
+    "body": "Warm introductions arrive by email and get logged as direct inbound, hiding which agency partners actually drive closed revenue.",
+    "upstreamCauses": [
+      "Partner source field is optional on new deal creation"
+    ],
+    "sourcePath": "workshop/up-06-partner-attribution.md"
+  },
+  {
+    "id": "mid-01",
+    "title": "Sales-to-Delivery handoff misses scope constraints",
+    "stage": "midstream",
+    "severity": 5,
+    "team": "Delivery",
+    "owner": "Nadia",
+    "body": "Kickoff calls regularly uncover bespoke integrations promised verbally during negotiation that never appeared on the signed statement of work.",
+    "upstreamCauses": [
+      "Discovery calls skip budget and timeline fields",
+      "SharePoint proposals duplicate across 6 folders"
+    ],
+    "sourcePath": "workshop/mid-01-handoff-scope.md"
+  },
+  {
+    "id": "mid-02",
+    "title": "MQL routing stalls for 36 hours on enrichment errors",
+    "stage": "midstream",
+    "severity": 4,
+    "team": "GTM",
+    "owner": "Priya",
+    "body": "High-intent demo requests sit unassigned in HubSpot whenever domain enrichment returns null on regional UK event companies.",
+    "upstreamCauses": [
+      "ICP definition splits Sales and Marketing"
+    ],
+    "sourcePath": "workshop/mid-02-routing-stall.md"
+  },
+  {
+    "id": "mid-03",
+    "title": "Creative approval loops take 9 business days",
+    "stage": "midstream",
+    "severity": 4,
+    "team": "Marketing",
+    "owner": "Hannah",
+    "body": "Ad variants bounce between brand, legal, and regional directors in email threads because there is no agreed taste rubric or sign-off SLA.",
+    "upstreamCauses": [
+      "Campaign briefs lack buyer objection evidence",
+      "AI prompts deployed without eval rubrics"
+    ],
+    "sourcePath": "workshop/mid-03-approval-loop.md"
+  },
+  {
+    "id": "mid-04",
+    "title": "Weekly QBR slide assembly consumes 6 analyst hours",
+    "stage": "midstream",
+    "severity": 3,
+    "team": "Ops",
+    "owner": "Sam",
+    "body": "Operations manually screenshots CRM charts into PowerPoint every Monday morning instead of publishing a live snapshot.",
+    "upstreamCauses": [
+      "Partner referrals enter without attribution tags"
+    ],
+    "sourcePath": "workshop/mid-04-manual-qbr.md"
+  },
+  {
+    "id": "mid-05",
+    "title": "SDR outbound sequences ignore buying signals",
+    "stage": "midstream",
+    "severity": 3,
+    "team": "Sales",
+    "owner": "Alex",
+    "body": "Reps blast generic five-step cadences to cold lists instead of triggering tailored outreach on hiring shifts or event announcements.",
+    "upstreamCauses": [
+      "ICP definition splits Sales and Marketing",
+      "AI prompts deployed without eval rubrics"
+    ],
+    "sourcePath": "workshop/mid-05-generic-outbound.md"
+  },
+  {
+    "id": "mid-06",
+    "title": "Client asset intake arrives in broken spreadsheets",
+    "stage": "midstream",
+    "severity": 2,
+    "team": "Delivery",
+    "owner": "Toby",
+    "body": "Sponsors email mixed CSV and PDF speaker bios two days before production lock, forcing manual cleanup before site build.",
+    "upstreamCauses": [
+      "Sales-to-Delivery handoff misses scope constraints"
+    ],
+    "sourcePath": "workshop/mid-06-broken-intake.md"
+  },
+  {
+    "id": "down-01",
+    "title": "First-month client onboarding slips by two weeks",
+    "stage": "downstream",
+    "severity": 5,
+    "team": "Delivery",
+    "owner": "Nadia",
+    "body": "Delivery engineers spend the first fortnight re-discovering client goals and unwinding unpriced custom requests, delaying initial value.",
+    "upstreamCauses": [
+      "Sales-to-Delivery handoff misses scope constraints",
+      "Discovery calls skip budget and timeline fields"
+    ],
+    "sourcePath": "workshop/down-01-onboarding-slip.md"
+  },
+  {
+    "id": "down-02",
+    "title": "Paid acquisition CPA rose 34% in Q3",
+    "stage": "downstream",
+    "severity": 5,
+    "team": "Marketing",
+    "owner": "Hannah",
+    "body": "Generic AI-generated headlines and slow creative refreshes fatigued core LinkedIn and Meta audiences while clicking wrong-fit segments.",
+    "upstreamCauses": [
+      "ICP definition splits Sales and Marketing",
+      "Creative approval loops take 9 business days",
+      "Campaign briefs lack buyer objection evidence"
+    ],
+    "sourcePath": "workshop/down-02-cpa-spike.md"
+  },
+  {
+    "id": "down-03",
+    "title": "Mid-market renewal calls turn defensive on ROI",
+    "stage": "downstream",
+    "severity": 4,
+    "team": "Sales",
+    "owner": "Marcus",
+    "body": "Champions ask for proof of pipeline impact 60 days before renewal, but account teams cannot trace delivered outcomes back to initial targets.",
+    "upstreamCauses": [
+      "Weekly QBR slide assembly consumes 6 analyst hours",
+      "Discovery calls skip budget and timeline fields"
+    ],
+    "sourcePath": "workshop/down-03-renewal-friction.md"
+  },
+  {
+    "id": "down-04",
+    "title": "Demo no-show rate hits 28% on inbound leads",
+    "stage": "downstream",
+    "severity": 3,
+    "team": "GTM",
+    "owner": "Priya",
+    "body": "Prospects who waited more than a day for routing confirmation lose urgency or book a faster competitor before the first call.",
+    "upstreamCauses": [
+      "MQL routing stalls for 36 hours on enrichment errors"
+    ],
+    "sourcePath": "workshop/down-04-demo-noshows.md"
+  },
+  {
+    "id": "down-05",
+    "title": "Outbound reply rate falls below 1.2%",
+    "stage": "downstream",
+    "severity": 3,
+    "team": "Sales",
+    "owner": "Alex",
+    "body": "Prospects ignore template-heavy sequences that look identical to automated competitor outreach, forcing reps to raise daily send volume.",
+    "upstreamCauses": [
+      "SDR outbound sequences ignore buying signals",
+      "AI prompts deployed without eval rubrics"
+    ],
+    "sourcePath": "workshop/down-05-low-reply-rate.md"
+  },
+  {
+    "id": "down-06",
+    "title": "Post-event wrap reports ship 18 days late",
+    "stage": "downstream",
+    "severity": 2,
+    "team": "Ops",
+    "owner": "Sam",
+    "body": "Sponsor performance summaries wait on manual spreadsheet reconciliation across CRM, paid media, and registration exports.",
+    "upstreamCauses": [
+      "Weekly QBR slide assembly consumes 6 analyst hours",
+      "Client asset intake arrives in broken spreadsheets"
+    ],
+    "sourcePath": "workshop/down-06-late-wrap-reports.md"
+  }
+]

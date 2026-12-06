@@ -1,0 +1,13 @@
+{
+  "name": "fish-stream",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-install HTML5 canvas workshop tool mapping upstream causes and downstream team friction as swimming fish.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/parse-notes.test.mjs",
+    "serve": "npx --yes http-server . -p 4173 -c-1"
+  }
+}

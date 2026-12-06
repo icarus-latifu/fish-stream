@@ -1,13 +1,16 @@
 {
   "name": "fish-stream",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "Zero-install HTML5 canvas workshop tool mapping upstream causes and downstream team friction as swimming fish.",
+  "license": "MIT",
+  "repository": "https://github.com/icarus-latifu/fish-stream",
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node --test test/parse-notes.test.mjs",
-    "serve": "npx --yes http-server . -p 4173 -c-1"
+    "test": "node --test test/*.test.mjs",
+    "serve": "node scripts/serve.mjs"
   }
 }

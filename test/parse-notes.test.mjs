@@ -7,9 +7,8 @@ import { parseMarkdownNote, parseNotesBatch } from "../scripts/parse-notes.mjs";
 import { validateAgainstSchema } from "../scripts/validate-schema.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const APP_ROOT = resolve(HERE, "..");
-const REPO_ROOT = APP_ROOT;
-const SCHEMA = JSON.parse(readFileSync(resolve(REPO_ROOT, "schemas/problem-note.schema.json"), "utf8"));
+const ROOT = resolve(HERE, "..");
+const SCHEMA = JSON.parse(readFileSync(resolve(ROOT, "schemas/problem-note.schema.json"), "utf8"));
 
 test("parses complete YAML frontmatter with stage, severity, team, owner, and upstreamCauses", () => {
   const md = `---
@@ -98,7 +97,7 @@ test("parseNotesBatch deduplicates colliding ids across untagged files", () => {
 });
 
 test("sample-team-issues.json conforms strictly to schemas/problem-note.schema.json", () => {
-  const sample = JSON.parse(readFileSync(resolve(APP_ROOT, "data/sample-team-issues.json"), "utf8"));
+  const sample = JSON.parse(readFileSync(resolve(ROOT, "data/sample-team-issues.json"), "utf8"));
   assert.ok(sample.length >= 15);
   const stages = new Set(sample.map((n) => n.stage));
   assert.deepEqual([...stages].sort(), ["downstream", "midstream", "upstream"]);

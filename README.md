@@ -14,6 +14,12 @@ Interactive zero-install browser workshop tool where team issue notes swim along
 # Run Markdown parser and schema validation tests
 npm test
 
-# Serve locally on http://127.0.0.1:4173
+# Serve locally on http://127.0.0.1:4173 (zero-dependency Node server)
 npm run serve
 ```
+
+The app uses ES modules, which browsers refuse to load from `file://`. Opening `index.html` directly will not work; use `npm run serve` (set `PORT` to change the port).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

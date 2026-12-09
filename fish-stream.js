@@ -89,10 +89,12 @@ function hashSeed(str) {
 function buildDefaultCurve(width, height) {
   const pts = [];
   const steps = 14;
+  const startFrac = width > 900 ? 0.32 : 0.08;
+  const spanFrac = width > 900 ? 0.60 : 0.84;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const x = width * (0.06 + t * 0.88);
-    const y = height * (0.52 + Math.sin(t * Math.PI * 2 - 0.6) * 0.22);
+    const x = width * (startFrac + t * spanFrac);
+    const y = height * (0.52 + Math.sin(t * Math.PI * 2 - 0.6) * 0.2);
     pts.push({ x, y });
   }
   return pts;
@@ -269,12 +271,31 @@ function updateFishPositions(dt) {
 
 function drawRiverBackground() {
   const { width, height, sampledCurve } = state;
-  const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, "#0c1c22");
-  grad.addColorStop(0.5, "#112830");
-  grad.addColorStop(1, "#0b1a20");
+  const grad = ctx.createRadialGradient(width * 0.64, height * 0.48, 40, width * 0.64, height * 0.48, Math.max(width, height) * 0.8);
+  grad.addColorStop(0, "#0f1922");
+  grad.addColorStop(0.55, "#090d13");
+  grad.addColorStop(1, "#040609");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
+
+  // Subtle architectural dark-map grid
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.032)";
+  ctx.lineWidth = 1;
+  const gridStep = 48;
+  for (let gx = gridStep; gx < width; gx += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(gx + 0.5, 0);
+    ctx.lineTo(gx + 0.5, height);
+    ctx.stroke();
+  }
+  for (let gy = gridStep; gy < height; gy += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy + 0.5);
+    ctx.lineTo(width, gy + 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
 
   if (sampledCurve.length < 2) return;
 

@@ -3,100 +3,154 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Upstream and Downstream Fish Stream</title>
+    <title>Upstream &amp; Downstream Fish Stream</title>
     <link rel="stylesheet" href="./assets/shared.css" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main class="page">
-      <a class="breadcrumb" href="https://github.com/icarus-latifu/fish-stream" target="_blank" rel="noopener noreferrer">GitHub repository &nearr;</a>
-
-      <header class="site-header">
-        <p class="eyebrow">Systems visualization &middot; Local browser workshop</p>
-        <h1>Upstream &amp; Downstream Fish Stream</h1>
-        <p class="thesis">
-          Draw a river path to map how team issues flow from upstream causes to downstream friction—sized by severity, colored by team.
-        </p>
-        <div class="meta-strip" id="stream-meta">
-          <span>Loading team issues...</span>
+    <main class="explorer-viewport">
+      <!-- Full-bleed interactive river canvas -->
+      <div class="river-card" id="river-stage">
+        <div class="river-canvas-wrap" id="river-canvas-wrap">
+          <canvas
+            id="river-canvas"
+            aria-label="Upstream to downstream river canvas. Use the issue list on the left for keyboard access."
+          ></canvas>
+          <div class="river-tooltip" id="river-tooltip" aria-hidden="true"></div>
         </div>
-      </header>
+      </div>
 
-      <section class="stream-toolbar" aria-label="Stream controls">
-        <div class="filters" id="stage-filters" role="group" aria-label="Filter by stage">
-          <button type="button" class="filter-btn is-active" data-stage="all" aria-pressed="true">All stages</button>
-          <button type="button" class="filter-btn" data-stage="upstream" aria-pressed="false">Upstream</button>
-          <button type="button" class="filter-btn" data-stage="midstream" aria-pressed="false">Midstream</button>
-          <button type="button" class="filter-btn" data-stage="downstream" aria-pressed="false">Downstream</button>
-        </div>
+      <!-- Floating top pill bar (Sweatpals-inspired) -->
+      <header class="floating-topbar" aria-label="Stream navigation and filters">
+        <a
+          class="circle-nav-btn"
+          href="https://github.com/icarus-latifu/fish-stream"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open GitHub repository"
+          aria-label="Open GitHub repository"
+        >&larr;</a>
 
-        <div class="toolbar-group">
-          <select id="team-filter" class="select-control" aria-label="Filter by team">
+        <div class="pill-cluster">
+          <select id="team-filter" class="pill-select" aria-label="Filter by team">
             <option value="all">All teams</option>
           </select>
-          <button type="button" class="action-btn primary" data-pick="folder-upload">Load folder</button>
-          <input type="file" id="folder-upload" class="file-input-hidden" tabindex="-1" webkitdirectory multiple />
-          <button type="button" class="action-btn" data-pick="notes-upload">Load .md / .json</button>
+
+          <div class="pill-divider" aria-hidden="true"></div>
+
+          <div class="filters" id="stage-filters" role="group" aria-label="Filter by stage">
+            <button type="button" class="filter-btn is-active" data-stage="all" aria-pressed="true">All stages</button>
+            <button type="button" class="filter-btn" data-stage="upstream" aria-pressed="false">Upstream</button>
+            <button type="button" class="filter-btn" data-stage="midstream" aria-pressed="false">Midstream</button>
+            <button type="button" class="filter-btn" data-stage="downstream" aria-pressed="false">Downstream</button>
+          </div>
+        </div>
+
+        <div class="top-right-actions">
+          <button type="button" class="pill-action" data-pick="notes-upload">Load .md / .json</button>
           <input
             type="file"
             id="notes-upload"
-            class="file-input-hidden" tabindex="-1"
+            class="file-input-hidden"
+            tabindex="-1"
             accept=".md,.markdown,.json"
             multiple
           />
-          <button type="button" id="motion-btn" class="action-btn" aria-pressed="false">Pause motion</button>
-          <button type="button" id="reset-river-btn" class="action-btn">Reset river</button>
-          <button type="button" id="sample-data-btn" class="action-btn">Sample data</button>
+          <button type="button" class="pill-action primary" data-pick="folder-upload">Load folder</button>
+          <input type="file" id="folder-upload" class="file-input-hidden" tabindex="-1" webkitdirectory multiple />
         </div>
-      </section>
+      </header>
 
-      <div class="status-banner" id="status-banner" role="status" aria-live="polite">
-        Drag across open water to draw a new river curve, or drop an Obsidian vault folder anywhere on the page. Hover a fish to see its note title and root-cause links. Click a fish to read full details.
+      <!-- Floating left obsidian drawer (Sweatpals card list + inspector) -->
+      <aside class="floating-drawer" aria-label="Issues, root causes, and fish inspector">
+        <div class="drawer-top">
+          <div class="drawer-top-head">
+            <h1 class="drawer-count-title"><span id="issue-list-count">0</span> issues in stream</h1>
+            <div class="meta-strip" id="stream-meta">
+              <span>Loading team issues...</span>
+            </div>
+          </div>
+
+          <div class="drawer-mode-tabs" role="tablist" aria-label="Drawer views">
+            <button type="button" class="mode-tab is-active" data-view="issues" role="tab" aria-selected="true">Issues</button>
+            <button type="button" class="mode-tab" data-view="causes" role="tab" aria-selected="false">Top causes</button>
+            <button type="button" class="mode-tab" data-view="inspector" role="tab" aria-selected="false">Inspector</button>
+          </div>
+        </div>
+
+        <div class="drawer-scroll">
+          <!-- Selected fish detail inspector -->
+          <section class="drawer-panel" id="detail-drawer" aria-label="Selected issue details">
+            <div class="drawer-head">
+              <div>
+                <p class="drawer-eyebrow" id="drawer-eyebrow">Workshop inspector</p>
+                <h2 class="drawer-title" id="drawer-title" tabindex="-1">Select a fish in the stream</h2>
+              </div>
+              <button type="button" class="drawer-close" id="drawer-clear-btn" hidden>Clear</button>
+            </div>
+            <div id="drawer-content"></div>
+          </section>
+
+          <!-- Visible issues list -->
+          <section class="drawer-section" id="panel-issues" aria-label="Visible issues">
+            <ul class="issue-list" id="issue-list"></ul>
+          </section>
+
+          <!-- Top root causes list -->
+          <section class="drawer-section" id="panel-causes" aria-label="Top root causes" hidden>
+            <p class="insight-hint">Ranked by summed severity of downstream notes. Click to highlight chain.</p>
+            <ol class="rank-list" id="root-cause-list"></ol>
+          </section>
+        </div>
+
+        <div class="drawer-foot">
+          <div class="team-legend" id="team-legend"></div>
+        </div>
+      </aside>
+
+      <!-- Floating status pill (bottom-center) -->
+      <div class="floating-status-wrap">
+        <div class="status-banner" id="status-banner" role="status" aria-live="polite">
+          Drag open water to redraw the stream, or drop an Obsidian vault anywhere.
+        </div>
+        <span class="sr-only" id="river-hint">Size = severity 1..5</span>
       </div>
 
-      <section class="workspace-grid" aria-label="Interactive fish stream and issue details">
-        <div class="river-card">
-          <div class="river-canvas-wrap" id="river-canvas-wrap">
-            <canvas id="river-canvas" aria-label="Upstream to downstream river canvas. Use the issue list below for keyboard access."></canvas>
-            <div class="river-tooltip" id="river-tooltip" aria-hidden="true"></div>
-          </div>
-          <div class="river-footer">
-            <div class="team-legend" id="team-legend"></div>
-            <span id="river-hint">Size = severity 1..5 &middot; Drag open water to redraw stream</span>
-          </div>
-        </div>
-
-        <aside class="drawer-panel" id="detail-drawer" aria-label="Selected issue details">
-          <div class="drawer-head">
-            <div>
-              <p class="drawer-eyebrow" id="drawer-eyebrow">Workshop inspector</p>
-              <h2 class="drawer-title" id="drawer-title" tabindex="-1">Select a fish in the stream</h2>
-            </div>
-            <button type="button" class="drawer-close" id="drawer-clear-btn" hidden>Clear</button>
-          </div>
-          <div id="drawer-content"></div>
-        </aside>
-      </section>
-
-      <section class="insight-grid" aria-label="Root causes and issue list">
-        <div class="insight-panel">
-          <h2 class="insight-title" id="root-cause-heading">Top root causes</h2>
-          <p class="insight-hint">Ranked by the summed severity of every note they feed, directly or indirectly. Select one to highlight its chain.</p>
-          <ol class="rank-list" id="root-cause-list" aria-labelledby="root-cause-heading"></ol>
-        </div>
-        <div class="insight-panel">
-          <h2 class="insight-title" id="issue-list-heading">Visible issues (<span id="issue-list-count">0</span>)</h2>
-          <p class="insight-hint">Keyboard-friendly list of the fish on the canvas, filtered by stage and team.</p>
-          <ul class="issue-list" id="issue-list" aria-labelledby="issue-list-heading"></ul>
-        </div>
-      </section>
-
-      <footer class="site-footer">
-        <span>Data contract: <code>schemas/problem-note.schema.json</code></span>
-        <span>Clean-room HTML5 Canvas engine &middot; Zero network uploads</span>
-      </footer>
+      <!-- Bottom-right circular high-contrast controls (Sweatpals-inspired) -->
+      <div class="floating-controls" aria-label="Canvas controls">
+        <button type="button" id="motion-btn" class="fab-pill" aria-pressed="false" title="Pause or resume motion">
+          Pause motion
+        </button>
+        <button type="button" id="reset-river-btn" class="fab-pill" title="Reset river curve">
+          Reset river
+        </button>
+        <button type="button" id="sample-data-btn" class="fab-pill" title="Reload sample dataset">
+          Sample data
+        </button>
+      </div>
     </main>
 
     <script type="module" src="fish-stream.js"></script>
+    <script>
+      // Lightweight UI tab switcher for the floating left drawer
+      (function () {
+        const tabs = document.querySelectorAll(".mode-tab");
+        const issuesPanel = document.getElementById("panel-issues");
+        const causesPanel = document.getElementById("panel-causes");
+        const inspectorPanel = document.getElementById("detail-drawer");
+        function setView(view) {
+          tabs.forEach((t) => {
+            const on = t.dataset.view === view;
+            t.classList.toggle("is-active", on);
+            t.setAttribute("aria-selected", String(on));
+          });
+          issuesPanel.hidden = view !== "issues";
+          causesPanel.hidden = view !== "causes";
+          inspectorPanel.classList.toggle("is-focused", view === "inspector");
+        }
+        tabs.forEach((t) => t.addEventListener("click", () => setView(t.dataset.view)));
+        setView("issues");
+      })();
+    </script>
   </body>
 </html>
